@@ -58,7 +58,7 @@ class HubspotStream(RESTStream):
         Returns:
             An authenticator instance.
         """
-        if "refresh_token" in self.config:
+        if self.config.get("refresh_token"):
             return HubSpotOAuthAuthenticator(
                 self,
                 auth_endpoint="https://api.hubapi.com/oauth/v1/token",

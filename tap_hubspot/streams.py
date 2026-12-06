@@ -9,6 +9,7 @@ from functools import cached_property
 from singer_sdk import typing as th  # JSON Schema typing helpers
 
 from tap_hubspot.client import (
+    DynamicHubspotStream,
     DynamicIncrementalHubspotStream,
     HubspotStream,
     PropertyStream,
@@ -959,6 +960,45 @@ class TaskStream(DynamicIncrementalHubspotStream):
     def url_base(self) -> str:
         """Returns an updated path which includes the api version."""
         return "https://api.hubapi.com/crm/v3"
+
+
+class ArchivedObjectStream(DynamicHubspotStream):
+    """Full-table stream for archived CRM records of one object type."""
+
+    primary_keys = ("id",)
+    records_jsonpath = "$[results][*]"
+
+    def __init__(self, tap: Tap, object_type: str) -> None:  # noqa: D107
+        self.object_type = object_type
+        self.path = f"/objects/{object_type}"
+        super().__init__(tap, name=f"{object_type}_archived")
+
+    @override
+    @property
+    def url_base(self) -> str:
+        return "https://api.hubapi.com/crm/v3"
+
+    @override
+    @cached_property
+    def hs_properties(self) -> dict[str, str]:
+        properties = PropertyStream(self._tap, self.object_type)
+        return {prop["name"]: prop["type"] for prop in properties.get_records(None)}
+
+    @override
+    @cached_property
+    def schema(self) -> dict:
+        schema = super().schema
+        archived_fields = th.PropertiesList(th.Property("archivedAt", th.DateTimeType))
+        schema["properties"].update(archived_fields.to_dict()["properties"])
+        return schema
+
+    @override
+    def get_url_params(
+        self,
+        context: Context | None,
+        next_page_token: int | None,
+    ) -> dict[str, t.Any]:
+        return {**super().get_url_params(context, next_page_token), "archived": "true"}
 
 
 class CustomObjectSchemaStream(HubspotStream):

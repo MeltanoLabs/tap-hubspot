@@ -30,6 +30,7 @@ Built with the [Meltano Singer SDK](https://sdk.meltano.com).
 | flattening_max_depth| False    | None    | The max depth to flatten schemas. |
 | batch_config        | False    | None    |             |
 | custom_object_types | False    | None    | List of HubSpot custom CRM object type names to sync (e.g. `['patches']`). Requires HubSpot Enterprise and `crm.objects.custom.read` + `crm.schemas.custom.read` scopes. |
+| archived_object_types | False | None | CRM object types to export as separate archived-only streams, e.g. `['contacts', 'deals']`. See [Archived CRM records](#archived-crm-records). |
 | associations        | False    | None    | Mapping of `from_object_type` to a list of `to_object_type`s to sync associations for (e.g. `{'contact': ['company', 'deal']}`). No association streams are created unless this is set. See [Associations](#associations) below. |
 
 A full list of supported settings and capabilities is available by running: `tap-hubspot --about`
@@ -117,7 +118,24 @@ The following scopes need to be added to your access token to access the followi
 
 For more info on the streams and permissions, check the [Hubspot API Documentation](https://developers.hubspot.com/docs/api/overview).
 
-### Associations
+### Archived CRM records
+
+To export archived CRM objects, add their HubSpot object type names to
+`archived_object_types`, then rediscover the catalog and select the new streams.
+
+```json
+{
+  "archived_object_types": ["contacts", "deals"]
+}
+```
+
+This adds `contacts_archived` and `deals_archived` as full-table streams. They read
+the archived-only CRM listing and include the archive timestamp when HubSpot
+returns it. The active streams continue to use their existing replication
+settings. A destination can reconcile the streams by object ID. Configure only
+types that support archived listings and grant read access to those objects.
+
+## Associations
 
 No association streams are created by default. To sync associations between two CRM object types, add an `associations` config setting mapping each `from_object_type` to a list of `to_object_type`s, using HubSpot's object type names (e.g. `contact`, `company`, `deal`, `ticket`):
 

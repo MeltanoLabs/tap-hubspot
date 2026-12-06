@@ -69,6 +69,15 @@ class TapHubspot(Tap):
             ),
         ),
         th.Property(
+            "archived_object_types",
+            th.ArrayType(th.StringType),
+            required=False,
+            description=(
+                "CRM object types to export as separate archived-only full-table "
+                "streams, e.g. ['contacts', 'deals']."
+            ),
+        ),
+        th.Property(
             "associations",
             th.ObjectType(additional_properties=th.ArrayType(th.StringType)),
             required=False,
@@ -119,6 +128,12 @@ class TapHubspot(Tap):
             *[
                 streams.CustomObjectStream(self, object_type)
                 for object_type in self.config.get("custom_object_types", [])
+            ],
+            *[
+                streams.ArchivedObjectStream(self, object_type)
+                for object_type in dict.fromkeys(
+                    self.config.get("archived_object_types") or [],
+                )
             ],
             *[
                 AssociationsStream(self, from_object_type, to_object_type)

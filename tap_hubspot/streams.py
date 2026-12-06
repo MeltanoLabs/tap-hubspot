@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import typing as t
+from datetime import datetime
 from functools import cached_property
 
 from singer_sdk import typing as th  # JSON Schema typing helpers
@@ -20,6 +21,7 @@ else:
     from typing_extensions import override
 
 if t.TYPE_CHECKING:
+    from requests import Response
     from singer_sdk import Tap
     from singer_sdk.helpers.types import Context
 
@@ -148,8 +150,47 @@ class OwnersStream(HubspotStream):
         return "https://api.hubapi.com/crm/v3"
 
 
-class TicketPipelineStream(HubspotStream):
-    """https://legacydocs.hubspot.com/docs/methods/tickets/get-all-tickets."""
+class PipelineStream(HubspotStream):
+    """Read date-versioned pipelines into the existing Singer fields."""
+
+    @override
+    @property
+    def url_base(self) -> str:
+        """Return the date-versioned Pipelines API base URL."""
+        return "https://api.hubapi.com/crm/pipelines/2026-09"
+
+    @staticmethod
+    def _normalize_entry(entry: dict, id_field: str) -> dict:
+        normalized = {
+            id_field: entry["id"],
+            "label": entry["label"],
+            "displayOrder": entry["displayOrder"],
+            "active": not entry["archived"],
+        }
+        for field in ("createdAt", "updatedAt"):
+            timestamp = datetime.fromisoformat(entry[field].replace("Z", "+00:00"))
+            normalized[field] = round(timestamp.timestamp() * 1000)
+        return normalized
+
+    @override
+    def parse_response(self, response: Response) -> t.Iterable[dict]:
+        """Yield pipelines using the legacy field names and timestamp units.
+
+        Yields:
+            A normalized pipeline record.
+        """
+        for pipeline in super().parse_response(response):
+            normalized = self._normalize_entry(pipeline, "pipelineId")
+            normalized["stages"] = [
+                self._normalize_entry(stage, "stageId")
+                | {"metadata": stage["metadata"]}
+                for stage in pipeline["stages"]
+            ]
+            yield normalized
+
+
+class TicketPipelineStream(PipelineStream):
+    """HubSpot ticket pipelines."""
 
     """
     name: stream name
@@ -161,7 +202,7 @@ class TicketPipelineStream(HubspotStream):
     """
 
     name = "ticket_pipelines"
-    path = "/pipelines/tickets"
+    path = "/tickets"
     primary_keys = ("createdAt",)
     records_jsonpath = "$[results][*]"  # Or override `parse_response`.
 
@@ -197,15 +238,9 @@ class TicketPipelineStream(HubspotStream):
         Property("default", BooleanType),
     ).to_dict()
 
-    @override
-    @property
-    def url_base(self) -> str:
-        """Returns an updated path which includes the api version."""
-        return "https://api.hubapi.com/crm-pipelines/v1"
 
-
-class DealPipelineStream(HubspotStream):
-    """https://legacydocs.hubspot.com/docs/methods/deals/get-all-deals."""
+class DealPipelineStream(PipelineStream):
+    """HubSpot deal pipelines."""
 
     """
     name: stream name
@@ -217,7 +252,7 @@ class DealPipelineStream(HubspotStream):
     """
 
     name = "deal_pipelines"
-    path = "/pipelines/deals"
+    path = "/deals"
     primary_keys = ("createdAt",)
     records_jsonpath = "$[results][*]"  # Or override `parse_response`.
 
@@ -252,12 +287,6 @@ class DealPipelineStream(HubspotStream):
         Property("updatedAt", IntegerType),
         Property("default", BooleanType),
     ).to_dict()
-
-    @override
-    @property
-    def url_base(self) -> str:
-        """Returns an updated path which includes the api version."""
-        return "https://api.hubapi.com/crm-pipelines/v1"
 
 
 class EmailSubscriptionStream(HubspotStream):

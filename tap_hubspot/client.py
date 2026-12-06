@@ -572,6 +572,12 @@ class AssociationsStream(HubspotStream):
         return {"inputs": [{"id": record_id} for record_id in ids]}
 
     @override
+    def request_records(self, context: Context | None) -> t.Iterable[dict]:
+        """Request associations only when the partition contains record IDs."""
+        if context and context.get("ids"):
+            yield from super().request_records(context)
+
+    @override
     def parse_response(self, response: requests.Response) -> t.Iterable[dict]:
         """Flatten batch/read results into one row per from/to association."""
         for result in response.json().get("results", []):

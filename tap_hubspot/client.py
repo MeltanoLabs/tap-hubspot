@@ -379,11 +379,16 @@ class DynamicIncrementalHubspotStream(DynamicHubspotStream):
         context: Context | None,
         next_page_token: int | None,
     ) -> requests.PreparedRequest:
-        if self._is_incremental_search(context):
-            # Search endpoints use POST request
-            self.path = self.incremental_path
-            self.http_method = "POST"
-        return super().prepare_request(context, next_page_token)
+        if not self._is_incremental_search(context):
+            return super().prepare_request(context, next_page_token)
+
+        listing_path, listing_method = self.path, self.http_method
+        self.path = self.incremental_path
+        self.http_method = "POST"
+        try:
+            return super().prepare_request(context, next_page_token)
+        finally:
+            self.path, self.http_method = listing_path, listing_method
 
     @override
     def prepare_request_payload(

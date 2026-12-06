@@ -11,7 +11,7 @@ from http import HTTPStatus
 import requests
 from singer_sdk import typing as th
 from singer_sdk.authenticators import BearerTokenAuthenticator
-from singer_sdk.pagination import SinglePagePaginator
+from singer_sdk.pagination import BaseAPIPaginator
 from singer_sdk.streams import RESTStream
 from singer_sdk.streams.core import REPLICATION_INCREMENTAL
 
@@ -30,7 +30,6 @@ else:
 if t.TYPE_CHECKING:
     from singer_sdk import Tap
     from singer_sdk.helpers.types import Context
-    from singer_sdk.pagination import BaseAPIPaginator
 
 
 _Auth = t.Callable[[requests.PreparedRequest], requests.PreparedRequest]
@@ -485,6 +484,31 @@ class IdOnlyObjectStream(HubspotStream):
         return "https://api.hubapi.com/crm/v3"
 
 
+_AssociationPage = tuple[tuple[str, str], ...]
+
+
+class AssociationBatchPaginator(BaseAPIPaginator[_AssociationPage]):
+    """Track the cursor returned for each unfinished source record."""
+
+    def __init__(self) -> None:
+        """Start with the original partition's IDs."""
+        super().__init__(start_value=())
+
+    @override
+    def get_next(self, response: requests.Response) -> _AssociationPage | None:
+        cursors = []
+        for result in response.json().get("results", []):
+            paging = result.get("paging") or {}
+            after = (paging.get("next") or {}).get("after")
+            if after is not None and after != "":
+                cursors.append((str(result["from"]["id"]), str(after)))
+        return tuple(sorted(cursors)) or None
+
+    @override
+    def continue_if_empty(self, response: requests.Response) -> bool:
+        return self.get_next(response) is not None
+
+
 class AssociationsStream(HubspotStream):
     """Batch-reads associations between two CRM object types.
 
@@ -546,9 +570,9 @@ class AssociationsStream(HubspotStream):
         return f"/associations/{self.from_object_type}/{self.to_object_type}/batch/read"
 
     @override
-    def get_new_paginator(self) -> BaseAPIPaginator:
-        """The batch/read endpoint returns one full response per request."""
-        return SinglePagePaginator()
+    def get_new_paginator(self) -> AssociationBatchPaginator:
+        """Follow each source record's cursor through batch reads."""
+        return AssociationBatchPaginator()
 
     @override
     @property
@@ -565,9 +589,17 @@ class AssociationsStream(HubspotStream):
     def prepare_request_payload(
         self,
         context: Context | None,
-        next_page_token: int | None,
+        next_page_token: _AssociationPage | None,
     ) -> dict | None:
-        """Build the batch/read request body from the partition's chunk of IDs."""
+        """Build the initial batch or continue its unfinished source records."""
+        if next_page_token:
+            return {
+                "inputs": [
+                    {"id": record_id, "after": after}
+                    for record_id, after in next_page_token
+                ],
+            }
+
         ids = (context or {}).get("ids", [])
         return {"inputs": [{"id": record_id} for record_id in ids]}
 

@@ -574,7 +574,12 @@ class AssociationsStream(HubspotStream):
     @override
     def parse_response(self, response: requests.Response) -> t.Iterable[dict]:
         """Flatten batch/read results into one row per from/to association."""
-        for result in response.json().get("results", []):
+        payload = response.json()
+        if payload.get("numErrors") or payload.get("errors"):
+            msg = "HubSpot association batch read returned errors"
+            raise RuntimeError(msg)
+
+        for result in payload.get("results", []):
             from_id = result.get("from", {}).get("id")
             for to in result.get("to", []):
                 to_id = to.get("toObjectId")

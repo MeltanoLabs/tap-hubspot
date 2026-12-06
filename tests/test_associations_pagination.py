@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 from requests import PreparedRequest, Response
 
-from tap_hubspot.client import AssociationsStream
+from tap_hubspot.client import AssociationBatchPaginator, AssociationsStream
 from tap_hubspot.tap import TapHubspot
 
 
@@ -51,3 +51,22 @@ def test_association_batch_follows_per_record_cursors(
         {"inputs": [{"id": "1", "after": "100"}]},
         {"inputs": [{"id": "1", "after": "200"}]},
     ]
+
+
+def test_pagination_rejects_a_repeated_cursor_in_a_changing_batch() -> None:
+    """Catch a stalled source record even if another record advances."""
+    paginator = AssociationBatchPaginator()
+
+    def response(cursor: str) -> Response:
+        page = Mock(spec=Response)
+        page.json.return_value = {
+            "results": [
+                {"from": {"id": "1"}, "paging": {"next": {"after": "100"}}},
+                {"from": {"id": "2"}, "paging": {"next": {"after": cursor}}},
+            ],
+        }
+        return page
+
+    paginator.advance(response("100"))
+    with pytest.raises(RuntimeError, match="Repeated HubSpot association cursor"):
+        paginator.advance(response("200"))

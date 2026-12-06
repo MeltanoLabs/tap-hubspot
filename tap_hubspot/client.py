@@ -493,6 +493,7 @@ class AssociationBatchPaginator(BaseAPIPaginator[_AssociationPage]):
     def __init__(self) -> None:
         """Start with the original partition's IDs."""
         super().__init__(start_value=())
+        self._seen_cursors: set[tuple[str, str]] = set()
 
     @override
     def get_next(self, response: requests.Response) -> _AssociationPage | None:
@@ -503,6 +504,15 @@ class AssociationBatchPaginator(BaseAPIPaginator[_AssociationPage]):
             if after is not None and after != "":
                 cursors.append((str(result["from"]["id"]), str(after)))
         return tuple(sorted(cursors)) or None
+
+    @override
+    def advance(self, response: requests.Response) -> None:
+        super().advance(response)
+        if not self.finished:
+            if self._seen_cursors.intersection(self.current_value):
+                msg = "Repeated HubSpot association cursor for a source record"
+                raise RuntimeError(msg)
+            self._seen_cursors.update(self.current_value)
 
     @override
     def continue_if_empty(self, response: requests.Response) -> bool:

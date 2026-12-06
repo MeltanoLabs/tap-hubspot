@@ -166,11 +166,14 @@ You can easily run `tap-hubspot` by itself or in a pipeline using [Meltano](http
 
 The following Streams use the v1 (legacy) endpoint in the Hubspot API:
 
-1. [TicketPipeline & DealPipeline](https://legacydocs.hubspot.com/docs/methods/pipelines/pipelines_overview): The v3 endpoint requires a pipeline ID parameter to make calls to the API. Because of this,
-you are limited to only pulling data for a single pipeline ID from v3, whereas the v1 API allows you to pull from all pipelines.
-2. [EmailSubscriptions](https://legacydocs.hubspot.com/docs/methods/email/email_subscriptions_overview): The v3 endpoint requires you to set a single email address to pull subscription data, whereas
-the v1 endpoint allows you to pull data from all emails.
+[EmailSubscriptions](https://legacydocs.hubspot.com/docs/methods/email/email_subscriptions_overview) uses the v1 endpoint to pull subscription data for all emails.
 
+### Deal and ticket pipelines
+
+Both pipeline streams use the [HubSpot Pipelines API 2026-09](https://developers.hubspot.com/docs/api-reference/latest/crm/pipelines/guide).
+The tap keeps the existing pipeline and stage ID fields, active flags, and
+millisecond timestamps. The new API does not return the legacy
+`objectType`, `objectTypeId`, or `default` fields, so new records omit them.
 
 ## Stream Inheritance
 

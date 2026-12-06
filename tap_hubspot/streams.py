@@ -7,6 +7,7 @@ import typing as t
 from functools import cached_property
 
 from singer_sdk import typing as th  # JSON Schema typing helpers
+from singer_sdk.streams.core import REPLICATION_FULL_TABLE
 
 from tap_hubspot.client import (
     DynamicIncrementalHubspotStream,
@@ -990,13 +991,12 @@ class CustomObjectStream(DynamicIncrementalHubspotStream):
     """
 
     primary_keys = ("id",)
-    replication_key = "hs_lastmodifieddate"
-    replication_method = "INCREMENTAL"
     records_jsonpath = "$[results][*]"
 
     def __init__(self, tap: Tap, object_type: str) -> None:  # noqa: D107
         self._object_type = object_type
         super().__init__(tap, name=object_type)
+        self.replication_key = "hs_lastmodifieddate"
         # Set as instance attributes so prepare_request can reassign self.path
         # when switching to the incremental search endpoint
         self.path = f"/objects/{object_type}"
@@ -1013,12 +1013,23 @@ class CustomObjectStream(DynamicIncrementalHubspotStream):
         schema_stream = CustomObjectSchemaStream(self._tap, self._object_type)
         return {prop["name"]: prop["type"] for prop in schema_stream.get_records(None)}
 
+    @property
+    def replication_key(self) -> str | None:
+        """Return the configured bookmark key if the object exposes it."""
+        key = super().replication_key
+        return key if key and key in self.hs_properties else None
+
+    @replication_key.setter
+    def replication_key(self, new_value: str | None) -> None:
+        self._replication_key = new_value
+
     @override
-    def _is_incremental_search(self, context: Context | None) -> bool:
-        return (
-            "hs_lastmodifieddate" in self.hs_properties
-            and super()._is_incremental_search(context)
-        )
+    @property
+    def replication_method(self) -> str:
+        """Use full-table replication if the configured key is unavailable."""
+        if self.replication_key is None:
+            return REPLICATION_FULL_TABLE
+        return super().replication_method
 
     @override
     def post_process(

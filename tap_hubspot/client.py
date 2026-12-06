@@ -412,7 +412,7 @@ class DynamicIncrementalHubspotStream(DynamicHubspotStream):
                 # Hubspot wont return more than 10k records so when we hit 10k we
                 # need to reset our epoch to most recent and not send the
                 # next_page_token
-                if int(next_page_token) + 100 >= 10000:  # noqa: PLR2004
+                if int(next_page_token) + 100 > 10000:  # noqa: PLR2004
                     state = self.get_context_state(context)
                     # checkpoint progress to allow the next paginated batch of requests
                     # to resolve the same new replication key value
